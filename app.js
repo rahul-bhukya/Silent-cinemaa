@@ -72,7 +72,14 @@ function handle(m) {
     case "ended": toast(m.reason || "The session ended."); resetToHome(); break;
     case "error":
       if (m.code === "gone") { toast(m.msg); resetToHome(); }
-      else { $("homeErr").textContent = m.msg || "Something went wrong."; S.intent = null; if (S.ws) S.ws.close(); }
+      else {
+        const message = m.msg || "Something went wrong.";
+        $("homeErr").textContent = m.code === "nocode"
+          ? message + " The host may have closed the room or the server may have restarted. Ask the host to create a new room on this exact website."
+          : message;
+        S.intent = null;
+        if (S.ws) S.ws.close();
+      }
       break;
   }
 }
