@@ -108,7 +108,9 @@ function handle(ws, m) {
       s.members.set(id, mem); sessions.set(code, s);
       attach(ws, s, mem);
     } else if (m.t === "join") {
-      const s = sessions.get(String(m.code));
+      const code = String(m.code || "").trim();
+      if (!/^\d{6}$/.test(code)) return fail(ws, "badcode", "Enter the exact 6-digit session code.");
+      const s = sessions.get(code);
       if (!s) return fail(ws, "nocode", "No session with that code. Check the digits and try again.");
       if (s.members.size >= MAX_MEMBERS) return fail(ws, "full", "This session is full.");
       const id = rand(6);
