@@ -10,7 +10,7 @@ const S = {
   ws: null, me: null, peers: [], intent: null, online: false, backoff: 500, rt: null,
   state: { playing: false, pos: 0 }, ice: [{ urls: "stun:stun.l.google.com:19302" }], wake: null,
   // host
-  hasFile: false, fileUrl: null, aud: null, actx: null, asrc: null, stream: null, pcs: new Map(), pendingIce: new Map(), lead: 300,
+  hasFile: false, fileUrl: null, aud: null, actx: null, asrc: null, stream: null, capture: null, captureMode: "movie", pcs: new Map(), pendingIce: new Map(), lead: 300,
   // guest
   gpc: null, gq: [], gctx: null, gsrc: null, gdelay: null, helloSent: false, delay: 0, listening: false,
 };
@@ -89,7 +89,7 @@ function onJoined(m) {
   sset("sc", JSON.stringify(S.me));
   S.state = m.state || S.state;
   showRoom();
-  if (S.me.host && S.hasFile) { send({ t: "ready", ready: true }); pushState(); }
+  if (S.me.host && (S.hasFile || S.stream)) { send({ t: "ready", ready: true }); if (S.hasFile) pushState(); }
   if (!S.me.host && S.listening) send({ t: "ready", ready: true });
 }
 
@@ -268,7 +268,7 @@ function pushState() {
 function updateHostUi() {
   const en = !!(S.me && S.me.host && S.hasFile);
   ["play", "back", "fwd", "seek"].forEach((id) => { $(id).disabled = !en; });
-  $("play").textContent = v.paused ? "▶" : "⏸";
+  $("play").textContent = v.paused ? "▶" : "⏸";\n  $("speed").value = String(v.playbackRate || 1);
   $("play").setAttribute("aria-label", v.paused ? "Play" : "Pause");
 }
 $("play").onclick = () => {
@@ -282,7 +282,7 @@ $("seek").onchange = (e) => { v.currentTime = +e.target.value; };
 v.addEventListener("timeupdate", () => {
   if (document.activeElement !== $("seek")) { $("seek").value = Math.floor(v.currentTime); $("tCur").textContent = fmt(v.currentTime); }
 });
-$("lead").oninput = (e) => { S.lead = +e.target.value; lset("sc_lead", S.lead); $("lv").textContent = S.lead + " ms"; mirrorAudio(); };
+$("lead").oninput = (e) => { S.lead = +e.target.value; lset("sc_lead", S.lead); $("lv").textContent = S.lead + " ms"; mirrorAudio(); };\n$("systemAudio").onclick = startSystemAudio;\n$("stopSystemAudio").onclick = stopSystemAudio;\n$("speed").onchange = (e) => { v.playbackRate = +e.target.value; };\n$("volume").oninput = (e) => { v.volume = +e.target.value; };\n$("fullscreen").onclick = () => { const el = $("stage"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); };\n$("pip").onclick = async () => { try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else if (document.pictureInPictureEnabled && v.requestPictureInPicture) await v.requestPictureInPicture(); else toast("Picture-in-Picture is not supported here."); } catch { toast("Picture-in-Picture could not start."); } };\n$("subtitle").onchange = (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; const old = $("subtitleTrack"); if (old) old.remove(); const tr = document.createElement("track"); tr.id = "subtitleTrack"; tr.kind = "subtitles"; tr.label = f.name; tr.srclang = "en"; tr.src = URL.createObjectURL(f); tr.default = true; v.appendChild(tr); tr.track.mode = "showing"; toast("Subtitle loaded."); };
 
 /* ---------- guest: play the host's audio ---------- */
 function guestCtx() {
