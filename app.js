@@ -10,7 +10,7 @@ const S = {
   ws: null, me: null, peers: [], intent: null, online: false, backoff: 500, rt: null,
   state: { playing: false, pos: 0 }, ice: [{ urls: "stun:stun.l.google.com:19302" }], wake: null,
   // host
-  hasFile: false, fileUrl: null, aud: null, actx: null, asrc: null, stream: null, capture: null, captureMode: "movie", pcs: new Map(), pendingIce: new Map(), lead: 300,
+  hasFile: false, fileUrl: null, aud: null, actx: null, asrc: null, stream: null, audioDest: null, capture: null, captureSource: null, captureMode: "movie", pcs: new Map(), pendingIce: new Map(), lead: 300,
   // guest
   gpc: null, gq: [], gctx: null, gsrc: null, gdelay: null, helloSent: false, delay: 0, listening: false,
 };
@@ -110,6 +110,7 @@ function resetToHome() {
   closeGuestPc(); S.listening = false; S.helloSent = false;
   v.pause(); v.removeAttribute("src"); v.load();
   if (S.aud) { S.aud.pause(); S.aud.removeAttribute("src"); }
+  if (S.capture) stopSystemAudio();
   if (S.fileUrl) URL.revokeObjectURL(S.fileUrl);
   S.fileUrl = null; S.hasFile = false; $("file").value = ""; $("finfo").textContent = ""; $("finfo").className = "finfo";
   $("dropText").textContent = "Choose a movie file";
@@ -221,6 +222,7 @@ function setupHostAudio() {
     S.aud = new Audio(); S.aud.preload = "auto";
     S.asrc = S.actx.createMediaElementSource(S.aud);
     const dest = S.actx.createMediaStreamDestination();
+    S.audioDest = dest;
     S.asrc.connect(dest);                       // only to the stream, never to this phone's speaker
     S.stream = dest.stream;
   }
@@ -243,6 +245,51 @@ function mirrorAudio() {
 ["play", "pause", "seeked", "ended", "timeupdate"].forEach((ev) => v.addEventListener(ev, mirrorAudio));
 setInterval(mirrorAudio, 400);
 
+/* ---------- host: browser-tab / system audio capture ---------- */
+async function startSystemAudio() {
+  if (!S.me || !S.me.host || !navigator.mediaDevices?.getDisplayMedia) {
+    toast("Laptop/tab audio capture requires a supported desktop browser."); return;
+  }
+  try {
+    if (!S.audioDest) setupHostAudio();
+    const picked = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 }
+    });
+    const tracks = picked.getAudioTracks();
+    picked.getVideoTracks().forEach((t) => t.stop());
+    if (!tracks.length) {
+      picked.getTracks().forEach((t) => t.stop());
+      toast("No audio track. Enable Share tab audio or Share system audio in the browser picker.");
+      return;
+    }
+    stopSystemAudio();
+    S.capture = new MediaStream(tracks);
+    S.captureSource = S.actx.createMediaStreamSource(S.capture);
+    S.captureSource.connect(S.audioDest);
+    S.captureMode = "system";
+    tracks.forEach((t) => { t.onended = () => stopSystemAudio(); });
+    S.stream = S.audioDest.stream;
+    S.pcs.forEach((pc, id) => dropPc(id));
+    $("audioSourceStatus").textContent = "Sharing browser tab / system audio";
+    afterPeers();
+    toast("Laptop/tab audio sharing started.");
+  } catch (e) {
+    if (e && e.name !== "NotAllowedError") toast("Audio capture failed: " + (e.message || "unsupported"));
+  }
+}
+function stopSystemAudio() {
+  const captured = S.capture;
+  S.capture = null;
+  if (captured) captured.getTracks().forEach((t) => { t.onended = null; try { t.stop(); } catch {} });
+  try { if (S.captureSource) S.captureSource.disconnect(); } catch {}
+  S.captureSource = null;
+  S.captureMode = "movie";
+  if (S.hasFile) { setupHostAudio(); $("audioSourceStatus").textContent = "Movie audio"; }
+  else { S.stream = null; send({ t: "ready", ready: false }); $("audioSourceStatus").textContent = "No audio source"; }
+  S.pcs.forEach((pc, id) => dropPc(id));
+  if (S.stream) afterPeers();
+}
 async function callGuest(id) {
   if (!S.stream || S.pcs.has(id)) return;
   const pc = newPC(id, (p) => {
@@ -252,7 +299,16 @@ async function callGuest(id) {
   });
   S.pcs.set(id, pc);
   S.pendingIce.delete(id);
-  S.stream.getAudioTracks().forEach((t) => pc.addTrack(t, S.stream));
+  S.stream.getAudioTracks().forEach((t) => {
+    const sender = pc.addTrack(t, S.stream);
+    try { const params = sender.getParameters(); params.encodings = params.encodings || [{}]; params.encodings[0].maxBitrate = 192000; sender.setParameters(params).catch(() => {}); } catch {}
+  });
+  try {
+    const caps = RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("audio");
+    const opus = caps && caps.codecs.filter((c) => /opus/i.test(c.mimeType));
+    const transceiver = pc.getTransceivers().find((x) => x.sender.track && x.sender.track.kind === "audio");
+    if (transceiver && opus && opus.length) transceiver.setCodecPreferences(opus);
+  } catch {}
   const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
   send({ t: "rtc", to: id, data: { sdp: pc.localDescription } });
 }
