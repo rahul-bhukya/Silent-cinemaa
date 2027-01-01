@@ -103,3 +103,10 @@ dialog .btn.ghost{margin-top:8px;width:100%}
 }
 #toast.show{opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.player-extra{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.player-extra h3{font-size:15px;margin:0 0 8px}
+.player-extra select,.player-extra input[type=file]{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;margin:4px 0 12px}
+.player-extra .two{flex-wrap:wrap}.player-extra .two .btn{flex:1;min-width:120px}
+video{max-height:62vh;object-fit:contain}
+@media(min-width:760px){main{max-width:900px}.stage video{max-height:70vh}.panel{padding:20px}}
